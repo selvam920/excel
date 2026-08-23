@@ -48,12 +48,13 @@ class Excel {
 
   String _stylesTarget = '';
   String _sharedStringsTarget = '';
-  String get _absSharedStringsTarget {
-    if (_sharedStringsTarget.isNotEmpty && _sharedStringsTarget[0] == "/") {
-      return _sharedStringsTarget.substring(1);
-    }
-    return "xl/${_sharedStringsTarget}";
-  }
+  /// Archive entry name of the shared-strings part. Shares one resolver with
+  /// the worksheet and styles parts (see [Parser._resolveRelPart]) -- this used
+  /// to carry its own leading-slash special case while those two concatenated
+  /// blindly, so the same workbook that read its strings correctly threw on its
+  /// first sheet.
+  String get _absSharedStringsTarget =>
+      Parser._resolveRelPart(_sharedStringsTarget);
 
   String? _defaultSheet;
   late Parser parser;

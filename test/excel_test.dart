@@ -1089,6 +1089,34 @@ void main() {
     expect(sheetObject.getRowHeight(1), lessThan(42));
   });
 
+  group('Relationship targets', () {
+    // A relationship Target is a URI reference, not necessarily a path relative
+    // to xl/. This fixture declares its worksheet with an absolute part name
+    // ("/xl/worksheets/sheet1.xml") and its styles with a "./" prefix -- both
+    // legal, both emitted by real writers, and both of which used to be
+    // concatenated onto "xl/" to give a name no zip entry has. The worksheet
+    // miss then hit a null-check on the missing file and threw
+    // "Null check operator used on a null value" out of the constructor.
+    var file = './test/test_resources/absoluteRelationshipTarget.xlsx';
+
+    test('decodes a workbook whose parts are not xl/-relative', () {
+      expect(
+        () => Excel.decodeBytes(File(file).readAsBytesSync()),
+        returnsNormally,
+      );
+    });
+
+    test('reads the cells of an absolutely-targeted worksheet', () {
+      var excel = Excel.decodeBytes(File(file).readAsBytesSync());
+      var sheet = excel.tables['Sheet1'];
+
+      expect(sheet, isNotNull, reason: 'the sheet must not be skipped');
+      expect(sheet!.maxRows, 2);
+      expect(sheet.rows[0][0]?.value.toString(), 'Product Name');
+      expect(sheet.rows[1][1]?.value.toString(), '22K_916');
+    });
+  });
+
   test('Decode customNumFmtIdBelow164.xlsx without throwing exception', () {
     var file = './test/test_resources/customNumFmtIdBelow164.xlsx';
 

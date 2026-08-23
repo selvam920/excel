@@ -16,6 +16,59 @@ class Parser {
     _parseMergedCells();
   }
 
+  /// Archive entry name for a relationship `Target` declared in
+  /// `xl/_rels/workbook.xml.rels`, or null when no such entry exists.
+  ///
+  /// A target is normally relative to the `xl/` part -- `worksheets/sheet1.xml`
+  /// -- which is why callers used to just concatenate it onto `'xl/'`. But the
+  /// ECMA-376 relationship grammar is a URI reference, so writers in the wild
+  /// also emit an absolute part name (`/xl/worksheets/sheet1.xml`), a `./`
+  /// prefix, `../` segments, backslashes, and percent-escapes. Concatenation
+  /// turned every one of those into a name no entry in the zip has, and the
+  /// caller then force-unwrapped the missing file and threw
+  /// "Null check operator used on a null value" out of the Excel constructor --
+  /// so a workbook that opens fine in Excel could not be read at all.
+  ArchiveFile? _findRelPart(String target) {
+    for (final candidate in _relPartCandidates(target)) {
+      final file = _excel._archive.findFile(candidate);
+      if (file != null) return file;
+    }
+    return null;
+  }
+
+  /// Names [target] might be stored under, best first. Percent-decoding is a
+  /// fallback rather than the first guess: zip entry names are raw bytes, so a
+  /// sheet genuinely named `100%.xml` must still be found before `100%.xml` is
+  /// read as an escape.
+  static List<String> _relPartCandidates(String target) {
+    final normalized = target.trim().replaceAll('\\', '/');
+    final candidates = <String>[_resolveRelPart(normalized)];
+    try {
+      final decoded = Uri.decodeFull(normalized);
+      if (decoded != normalized) candidates.add(_resolveRelPart(decoded));
+    } catch (_) {
+      // A literal '%' that is not an escape -- the raw form is all there is.
+    }
+    return candidates;
+  }
+
+  /// Resolves one target against the `xl/` part, collapsing `.` and `..`.
+  static String _resolveRelPart(String target) {
+    // An absolute part name is rooted at the package, not at xl/.
+    if (target.startsWith('/')) return target.substring(1);
+
+    final segments = <String>['xl'];
+    for (final segment in target.split('/')) {
+      if (segment.isEmpty || segment == '.') continue;
+      if (segment == '..') {
+        if (segments.isNotEmpty) segments.removeLast();
+        continue;
+      }
+      segments.add(segment);
+    }
+    return segments.join('/');
+  }
+
   void _normalizeTable(Sheet sheet) {
     if (sheet._maxRows == 0 || sheet._maxColumns == 0) {
       sheet._sheetData.clear();
@@ -238,7 +291,10 @@ class Parser {
 
   // Reading the styles from the excel file.
   void _parseStyles(String _stylesTarget) {
-    var styles = _excel._archive.findFile('xl/$_stylesTarget');
+    // Resolved rather than concatenated -- see [_findRelPart]. A styles part
+    // declared with an absolute target was silently not found, which left every
+    // cell on the default format instead of the workbook's own.
+    var styles = _findRelPart(_stylesTarget);
     if (styles != null) {
       styles.decompress();
       var document = XmlDocument.parse(utf8.decode(styles.content));
@@ -524,8 +580,27 @@ class Parser {
   }
 
   void _parseTable(XmlElement node) {
-    var name = node.getAttribute('name')!;
-    var target = _worksheetTargets[node.getAttribute('r:id')];
+    // A <sheet> with no name has nothing to key the sheet map on. Skipped
+    // rather than force-unwrapped: one malformed entry is not a reason to fail
+    // the whole workbook.
+    var name = node.getAttribute('name');
+    if (name == null) return;
+
+    var rId = node.getAttribute('r:id');
+    var target = rId == null ? null : _worksheetTargets[rId];
+    var file = target == null ? null : _findRelPart(target);
+
+    if (file == null) {
+      // Either the sheet names a relationship this parser did not record, or it
+      // names a part the archive does not hold. The common case is a chartsheet
+      // or dialogsheet: those carry their own relationship type, so they never
+      // reach _worksheetTargets, and the old code turned that into
+      // findFile('xl/null') -> null -> a null-check throw that took the entire
+      // parse down. Skipping leaves every real worksheet readable. Such a sheet
+      // is not represented in the model, so re-saving the workbook drops it --
+      // still better than not being able to open it.
+      return;
+    }
 
     if (_excel._sheetMap['$name'] == null) {
       _excel._sheetMap['$name'] = Sheet._(_excel, '$name');
@@ -533,8 +608,7 @@ class Parser {
 
     Sheet sheetObject = _excel._sheetMap['$name']!;
 
-    var file = _excel._archive.findFile('xl/$target');
-    file!.decompress();
+    file.decompress();
 
     var content = XmlDocument.parse(utf8.decode(file.content));
     var worksheet = content.findElements('worksheet').first;
