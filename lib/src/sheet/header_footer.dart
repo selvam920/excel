@@ -45,31 +45,22 @@ class HeaderFooter {
           .add(XmlAttribute(XmlName("scaleWithDoc"), scaleWithDoc.toString()));
     }
 
+    // CT_HeaderFooter is a sequence, so the odd pair leads and the first pair
+    // trails. Written in any other order Excel rejects the whole workbook as
+    // damaged rather than skipping the header.
     final children = <XmlNode>[];
-    if (evenHeader != null) {
-      children.add(XmlElement(
-          XmlName("evenHeader"), [], [XmlText(evenHeader!.simplifyText())]));
+    void put(String name, String? value) {
+      if (value == null) return;
+      children
+          .add(XmlElement(XmlName(name), [], [XmlText(value.simplifyText())]));
     }
-    if (evenFooter != null) {
-      children.add(XmlElement(
-          XmlName("evenFooter"), [], [XmlText(evenFooter!.simplifyText())]));
-    }
-    if (firstHeader != null) {
-      children.add(XmlElement(
-          XmlName("firstHeader"), [], [XmlText(firstHeader!.simplifyText())]));
-    }
-    if (firstFooter != null) {
-      children.add(XmlElement(
-          XmlName("firstFooter"), [], [XmlText(firstFooter!.simplifyText())]));
-    }
-    if (oddHeader != null) {
-      children.add(XmlElement(
-          XmlName("oddHeader"), [], [XmlText(oddHeader!.simplifyText())]));
-    }
-    if (oddFooter != null) {
-      children.add(XmlElement(
-          XmlName("oddFooter"), [], [XmlText(oddFooter!.simplifyText())]));
-    }
+
+    put("oddHeader", oddHeader);
+    put("oddFooter", oddFooter);
+    put("evenHeader", evenHeader);
+    put("evenFooter", evenFooter);
+    put("firstHeader", firstHeader);
+    put("firstFooter", firstFooter);
 
     return XmlElement(XmlName("headerFooter"), attributes, children);
   }

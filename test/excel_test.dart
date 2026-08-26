@@ -1168,6 +1168,38 @@ void main() {
       }
     });
 
+    test('the odd pair leads and the first pair trails', () {
+      final excel = Excel.createExcel();
+      final sheet = excel[excel.getDefaultSheet()!];
+      sheet.headerFooter = HeaderFooter(
+        oddHeader: 'odd head',
+        oddFooter: 'odd foot',
+        evenHeader: 'even head',
+        evenFooter: 'even foot',
+        firstHeader: 'first head',
+        firstFooter: 'first foot',
+        differentOddEven: true,
+        differentFirst: true,
+      );
+
+      final archive = ZipDecoder().decodeBytes(excel.encode()!);
+      final worksheet = XmlDocument.parse(
+              utf8.decode(archive.findFile('xl/worksheets/sheet1.xml')!.content))
+          .findAllElements('headerFooter')
+          .first;
+
+      expect(
+          worksheet.childElements.map((e) => e.name.local).toList(),
+          equals([
+            'oddHeader',
+            'oddFooter',
+            'evenHeader',
+            'evenFooter',
+            'firstHeader',
+            'firstFooter',
+          ]));
+    });
+
     test('field codes survive the round trip unescaped', () {
       final excel = Excel.createExcel();
       final sheet = excel[excel.getDefaultSheet()!];
