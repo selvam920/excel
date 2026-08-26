@@ -105,11 +105,12 @@ extension BoolParsing on String {
     throw '"$this" can not be parsed to boolean.';
   }
 
-  String simplifyText() {
-    String value = this.replaceAll('&amp', '&');
-    value = value.replaceAll('amp', '&');
-    value = value.replaceAll('&', '&amp;');
-    value = value.replaceAll('"', '&quot;');
-    return value;
-  }
+  /// Normalises header/footer text to its unescaped form.
+  ///
+  /// The result is handed to [XmlText], which escapes on serialization, so
+  /// escaping here as well wrote `&amp;amp;` and Excel printed the entity
+  /// instead of reading `&` as the start of a field code -- `&L`, `&P`, `&D`.
+  /// Decoding `&amp;` last leaves an escaped `&amp;quot;` as literal `&quot;`.
+  String simplifyText() =>
+      replaceAll('&quot;', '"').replaceAll('&amp;', '&');
 }
