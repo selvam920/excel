@@ -1129,4 +1129,57 @@ void main() {
       reason: 'Decoding the file should not throw any exception',
     );
   });
+
+  group('Header and footer', () {
+    /// CT_Worksheet is a sequence: Excel rejects the whole workbook as damaged
+    /// if headerFooter turns up after an element the schema orders ahead of it.
+    test('headerFooter is written ahead of the elements that follow it', () {
+      final excel = Excel.createExcel();
+      final sheet = excel[excel.getDefaultSheet()!];
+      sheet.updateCell(
+          CellIndex.indexByString('A1'), TextCellValue('anything'));
+      sheet.headerFooter = HeaderFooter(oddHeader: '&LLeft&RRight');
+
+      final archive = ZipDecoder().decodeBytes(excel.encode()!);
+      final sheetXml = archive.findFile('xl/worksheets/sheet1.xml')!;
+      final worksheet = XmlDocument.parse(utf8.decode(sheetXml.content))
+          .findAllElements('worksheet')
+          .first;
+      final names =
+          worksheet.childElements.map((e) => e.name.local).toList();
+
+      const mustFollow = [
+        'rowBreaks',
+        'colBreaks',
+        'drawing',
+        'legacyDrawing',
+        'picture',
+        'tableParts',
+        'extLst',
+      ];
+      final at = names.indexOf('headerFooter');
+      expect(at, isNonNegative, reason: 'headerFooter was not written');
+      for (final tag in mustFollow) {
+        final other = names.indexOf(tag);
+        if (other >= 0) {
+          expect(at, lessThan(other),
+              reason: 'headerFooter must precede <$tag>');
+        }
+      }
+    });
+
+    test('field codes survive the round trip unescaped', () {
+      final excel = Excel.createExcel();
+      final sheet = excel[excel.getDefaultSheet()!];
+      const header = '&LAcme &amp; Co&C&"-,Bold"Report&R&D';
+      sheet.headerFooter = HeaderFooter(oddHeader: header, oddFooter: '&RPage &P of &N');
+
+      final saved = Excel.decodeBytes(excel.encode()!);
+      final back = saved.tables[saved.getDefaultSheet()!]!.headerFooter!;
+      // The ampersand that starts a field code must come back as one '&',
+      // never as '&amp;' -- Excel prints the entity verbatim otherwise.
+      expect(back.oddHeader, equals('&LAcme & Co&C&"-,Bold"Report&R&D'));
+      expect(back.oddFooter, equals('&RPage &P of &N'));
+    });
+  });
 }

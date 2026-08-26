@@ -703,8 +703,38 @@ class Save {
 
     if (sheet.headerFooter == null) return;
 
-    sheetXmlElement.children.add(sheet.headerFooter!.toXmlElement());
+    // CT_Worksheet is a sequence, not a bag: headerFooter has to sit ahead of
+    // everything the schema orders after it. Appending put it behind <drawing>
+    // on any sheet that had one, and Excel refused the whole workbook as
+    // damaged rather than ignoring the stray element.
+    final followers = sheetXmlElement.children.whereType<XmlElement>().where(
+        (e) => _afterHeaderFooter.contains(e.name.local));
+    final index = followers.isEmpty
+        ? sheetXmlElement.children.length
+        : sheetXmlElement.children.indexOf(followers.first);
+
+    sheetXmlElement.children.insert(index, sheet.headerFooter!.toXmlElement());
   }
+
+  /// The CT_Worksheet children that follow headerFooter, in schema order.
+  static const _afterHeaderFooter = <String>{
+    'rowBreaks',
+    'colBreaks',
+    'customProperties',
+    'cellWatches',
+    'ignoredErrors',
+    'smartTags',
+    'drawing',
+    'legacyDrawing',
+    'legacyDrawingHF',
+    'drawingHF',
+    'picture',
+    'oleObjects',
+    'controls',
+    'webPublishItems',
+    'tableParts',
+    'extLst',
+  };
 
   /// Writing the merged cells information into the excel properties files.
   void _setMerge() {
