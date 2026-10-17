@@ -41,4 +41,5 @@ part 'src/sheet/cell_index.dart';
 part 'src/sheet/cell_style.dart';
 part 'src/sheet/font_style.dart';
 part 'src/sheet/header_footer.dart';
+part 'src/sheet/sheet_features.dart';
 part 'src/sheet/border_style.dart';

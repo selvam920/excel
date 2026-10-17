@@ -556,6 +556,12 @@ class Save {
       _setRTL();
     }
 
+    // After _setMerge, which inserts mergeCells without regard to the
+    // elements written here.
+    for (final sheetName in _excel._sheetMap.keys) {
+      _setSheetFeatures(sheetName);
+    }
+
     for (var xmlFile in _excel._xmlFiles.keys) {
       var xml = _excel._xmlFiles[xmlFile].toString();
       var content = utf8.encode(xml);
@@ -714,6 +720,136 @@ class Save {
         : sheetXmlElement.children.indexOf(followers.first);
 
     sheetXmlElement.children.insert(index, sheet.headerFooter!.toXmlElement());
+  }
+
+  void _setSheetFeatures(String sheetName) {
+    final sheet = _excel._sheetMap[sheetName];
+    final sheetPath = _excel._xmlSheetId[sheetName];
+    final xmlFile = sheetPath == null ? null : _excel._xmlFiles[sheetPath];
+    if (sheet == null || xmlFile == null) return;
+    final worksheet = xmlFile.findAllElements('worksheet').first;
+
+    _replaceWorksheetChild(
+        worksheet, 'sheetProtection', sheet._protection?._toXml());
+
+    // Rewriting would drop any saved filter criteria, so keep the existing
+    // element when the range has not changed.
+    if (worksheet.getElement('autoFilter')?.getAttribute('ref') !=
+        sheet._autoFilter) {
+      _replaceWorksheetChild(
+          worksheet,
+          'autoFilter',
+          sheet._autoFilter == null
+              ? null
+              : XmlElement(XmlName('autoFilter'),
+                  [XmlAttribute(XmlName('ref'), sheet._autoFilter!)]));
+    }
+
+    _replaceWorksheetChild(
+        worksheet,
+        'dataValidations',
+        sheet._dataValidations.isEmpty
+            ? null
+            : XmlElement(XmlName('dataValidations'), [
+                XmlAttribute(
+                    XmlName('count'), '${sheet._dataValidations.length}')
+              ], [
+                for (final v in sheet._dataValidations) v._toXml()
+              ]));
+
+    _setHyperlinks(sheet, worksheet, sheetPath!);
+    _setPageSetup(sheet, worksheet);
+  }
+
+  void _setHyperlinks(Sheet sheet, XmlElement worksheet, String sheetPath) {
+    final relsPath = _sheetRelsPath(sheetPath);
+    var rels = _excel._xmlFiles[relsPath];
+    if (rels == null) {
+      if (sheet._hyperlinks.values.every((l) => l.url == null)) {
+        _replaceWorksheetChild(
+            worksheet, 'hyperlinks', _hyperlinksXml(sheet, const {}));
+        return;
+      }
+      rels = XmlDocument.parse('<?xml version="1.0" encoding="UTF-8" '
+          'standalone="yes"?><Relationships xmlns="http://schemas.'
+          'openxmlformats.org/package/2006/relationships"/>');
+      _excel._xmlFiles[relsPath] = rels;
+    }
+
+    final relationships = rels.rootElement;
+    relationships.children.removeWhere(
+        (n) => n is XmlElement && n.getAttribute('Type') == _hyperlinkRelType);
+    final usedIds = relationships.children
+        .whereType<XmlElement>()
+        .map((e) => e.getAttribute('Id'))
+        .toSet();
+
+    final relIds = <CellIndex, String>{};
+    var next = 1;
+    sheet._hyperlinks.forEach((cell, link) {
+      if (link.url == null) return;
+      while (usedIds.contains('rIdLink$next')) {
+        next++;
+      }
+      final id = 'rIdLink${next++}';
+      relIds[cell] = id;
+      relationships.children.add(XmlElement(XmlName('Relationship'), [
+        XmlAttribute(XmlName('Id'), id),
+        XmlAttribute(XmlName('Type'), _hyperlinkRelType),
+        XmlAttribute(XmlName('Target'), link.url!),
+        XmlAttribute(XmlName('TargetMode'), 'External'),
+      ]));
+    });
+
+    if (relIds.isNotEmpty && worksheet.getAttribute('xmlns:r') == null) {
+      worksheet.attributes
+          .add(XmlAttribute(XmlName('r', 'xmlns'), _relNamespace));
+    }
+    _replaceWorksheetChild(
+        worksheet, 'hyperlinks', _hyperlinksXml(sheet, relIds));
+  }
+
+  XmlElement? _hyperlinksXml(Sheet sheet, Map<CellIndex, String> relIds) {
+    if (sheet._hyperlinks.isEmpty) return null;
+    return XmlElement(XmlName('hyperlinks'), [], [
+      for (final entry in sheet._hyperlinks.entries)
+        XmlElement(XmlName('hyperlink'), [
+          XmlAttribute(XmlName('ref'), entry.key.cellId),
+          if (relIds[entry.key] != null)
+            XmlAttribute(XmlName('id', 'r'), relIds[entry.key]!),
+          if (entry.value.location != null)
+            XmlAttribute(XmlName('location'), entry.value.location!),
+          if (entry.value.tooltip != null)
+            XmlAttribute(XmlName('tooltip'), entry.value.tooltip!),
+          if (entry.value.display != null)
+            XmlAttribute(XmlName('display'), entry.value.display!),
+        ]),
+    ]);
+  }
+
+  void _setPageSetup(Sheet sheet, XmlElement worksheet) {
+    final setup = sheet._pageSetup;
+    // Leave whatever the file had alone when the model has nothing to say.
+    if (setup == null) return;
+
+    _replaceWorksheetChild(worksheet, 'printOptions', setup._printOptionsXml());
+    _replaceWorksheetChild(worksheet, 'pageMargins', setup._pageMarginsXml());
+    _replaceWorksheetChild(worksheet, 'pageSetup', setup._pageSetupXml());
+
+    var sheetPr = worksheet.getElement('sheetPr');
+    if (sheetPr == null) {
+      if (!setup.fitToPage) return;
+      sheetPr = XmlElement(XmlName('sheetPr'));
+      _replaceWorksheetChild(worksheet, 'sheetPr', sheetPr);
+    }
+    // pageSetUpPr is the last child sheetPr allows, after tabColor/outlinePr.
+    var pageSetUpPr = sheetPr.getElement('pageSetUpPr');
+    if (pageSetUpPr == null) {
+      if (!setup.fitToPage) return;
+      pageSetUpPr = XmlElement(XmlName('pageSetUpPr'));
+      sheetPr.children.add(pageSetUpPr);
+    }
+    pageSetUpPr.setAttribute('fitToPage', setup.fitToPage ? '1' : null);
   }
 
   /// The CT_Worksheet children that follow headerFooter, in schema order.

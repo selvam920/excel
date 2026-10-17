@@ -26,5 +26,9 @@ Archive _cloneArchive(
       clone.addFile(copy);
     }
   });
+  // Parts created during this save, e.g. a sheet's first .rels file.
+  _archiveFiles.forEach((name, file) {
+    if (archive.findFile(name) == null) clone.addFile(file);
+  });
   return clone;
 }

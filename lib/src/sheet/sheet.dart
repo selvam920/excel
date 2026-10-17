@@ -15,12 +15,17 @@ class Sheet {
   List<_Span?> _spanList = [];
   Map<int, Map<int, Data>> _sheetData = {};
   HeaderFooter? _headerFooter;
+  Map<CellIndex, Hyperlink> _hyperlinks = {};
+  List<DataValidation> _dataValidations = [];
+  String? _autoFilter;
+  SheetProtection? _protection;
+  PageSetup? _pageSetup;
 
   ///
   /// It will clone the object by changing the `this` reference of previous oldSheetObject and putting `new this` reference, with copying the values too
   ///
-  Sheet._clone(Excel excel, String sheetName, Sheet oldSheetObject)
-      : this._(excel, sheetName,
+  factory Sheet._clone(Excel excel, String sheetName, Sheet oldSheetObject) =>
+      Sheet._(excel, sheetName,
             sh: oldSheetObject._sheetData,
             spanL_: oldSheetObject._spanList,
             spanI_: oldSheetObject._spannedItems,
@@ -30,7 +35,12 @@ class Sheet {
             rowHeightsVal: oldSheetObject._rowHeights,
             columnAutoFitVal: oldSheetObject._columnAutoFit,
             isRTLVal: oldSheetObject._isRTL,
-            headerFooter: oldSheetObject._headerFooter);
+            headerFooter: oldSheetObject._headerFooter)
+        .._hyperlinks = Map.of(oldSheetObject._hyperlinks)
+        .._dataValidations = List.of(oldSheetObject._dataValidations)
+        .._autoFilter = oldSheetObject._autoFilter
+        .._protection = oldSheetObject._protection
+        .._pageSetup = oldSheetObject._pageSetup;
 
   Sheet._(this._excel, this._sheet,
       {Map<int, Map<int, Data>>? sh,
@@ -1478,5 +1488,57 @@ class Sheet {
 
   set headerFooter(HeaderFooter? headerFooter) {
     _headerFooter = headerFooter;
+  }
+
+  /// Hyperlinks on this sheet, keyed by cell.
+  Map<CellIndex, Hyperlink> get hyperlinks => Map.unmodifiable(_hyperlinks);
+
+  /// Attaches [link] to [cellIndex]. The cell's value is left alone; set it
+  /// separately so the link has visible text.
+  void setHyperlink(CellIndex cellIndex, Hyperlink link) {
+    _hyperlinks[cellIndex] = link;
+  }
+
+  void removeHyperlink(CellIndex cellIndex) {
+    _hyperlinks.remove(cellIndex);
+  }
+
+  /// Data validation rules on this sheet.
+  List<DataValidation> get dataValidations =>
+      List.unmodifiable(_dataValidations);
+
+  void addDataValidation(DataValidation validation) {
+    _dataValidations.add(validation);
+  }
+
+  void removeDataValidation(DataValidation validation) {
+    _dataValidations.remove(validation);
+  }
+
+  void clearDataValidations() {
+    _dataValidations.clear();
+  }
+
+  /// The range carrying filter dropdowns, e.g. `A1:D1`, or null.
+  String? get autoFilter => _autoFilter;
+
+  /// Puts filter dropdowns on the range [start]..[end] (usually the header
+  /// row). Pass null to remove the filter.
+  void setAutoFilter(CellIndex? start, [CellIndex? end]) {
+    _autoFilter =
+        start == null ? null : '${start.cellId}:${(end ?? start).cellId}';
+  }
+
+  SheetProtection? get protection => _protection;
+
+  /// Protects the sheet; pass null to unprotect.
+  set protection(SheetProtection? protection) {
+    _protection = protection;
+  }
+
+  PageSetup? get pageSetup => _pageSetup;
+
+  set pageSetup(PageSetup? pageSetup) {
+    _pageSetup = pageSetup;
   }
 }

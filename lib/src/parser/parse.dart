@@ -629,6 +629,7 @@ class Parser {
     });
 
     _parseHeaderFooter(worksheet, sheetObject);
+    _parseSheetFeatures(worksheet, sheetObject, 'xl/$target');
     _parseColWidthsRowHeights(worksheet, sheetObject);
 
     _excel._sheets[name] = sheet;
@@ -869,6 +870,63 @@ class Parser {
     if (_excel._xmlFiles['xl/workbook.xml'] != null) {
       _parseTable(
           _excel._xmlFiles['xl/workbook.xml']!.findAllElements('sheet').last);
+    }
+  }
+
+  void _parseSheetFeatures(
+      XmlElement worksheet, Sheet sheetObject, String sheetPath) {
+    sheetObject._autoFilter =
+        worksheet.getElement('autoFilter')?.getAttribute('ref');
+
+    final protection = worksheet.getElement('sheetProtection');
+    if (protection != null) {
+      sheetObject._protection = SheetProtection._fromXml(protection);
+    }
+
+    sheetObject._pageSetup = PageSetup._fromXml(worksheet);
+
+    final validations = worksheet.getElement('dataValidations');
+    if (validations != null) {
+      sheetObject._dataValidations = validations
+          .findElements('dataValidation')
+          .map(DataValidation._fromXml)
+          .nonNulls
+          .toList();
+    }
+
+    final hyperlinks = worksheet.getElement('hyperlinks');
+    if (hyperlinks == null) return;
+
+    final targets = <String, String>{};
+    final relsPath = _sheetRelsPath(sheetPath);
+    final relsFile = _excel._archive.findFile(relsPath);
+    if (relsFile != null) {
+      relsFile.decompress();
+      final rels = XmlDocument.parse(utf8.decode(relsFile.content));
+      _excel._xmlFiles[relsPath] = rels;
+      for (final rel in rels.findAllElements('Relationship')) {
+        final id = rel.getAttribute('Id');
+        final target = rel.getAttribute('Target');
+        if (id != null && target != null) targets[id] = target;
+      }
+    }
+
+    for (final link in hyperlinks.findElements('hyperlink')) {
+      final ref = link.getAttribute('ref');
+      if (ref == null) continue;
+      final relId = link.getAttribute('id', namespace: _relNamespace) ??
+          link.getAttribute('r:id');
+      final url = relId == null ? null : targets[relId];
+      final location = link.getAttribute('location');
+      if (url == null && location == null) continue;
+      // A ref may span a range; the model is per cell, so anchor on its
+      // top-left cell.
+      sheetObject._hyperlinks[CellIndex.indexByString(ref.split(':').first)] =
+          Hyperlink(
+              url: url,
+              location: location,
+              display: link.getAttribute('display'),
+              tooltip: link.getAttribute('tooltip'));
     }
   }
 
