@@ -51,8 +51,8 @@ class HeaderFooter {
     final children = <XmlNode>[];
     void put(String name, String? value) {
       if (value == null) return;
-      children
-          .add(XmlElement(XmlName(name), [], [XmlText(value.simplifyText())]));
+      children.add(XmlElement(
+          XmlName(name), [], [XmlText(_xmlSafe(value.simplifyText()))]));
     }
 
     put("oddHeader", oddHeader);
@@ -102,6 +102,5 @@ extension BoolParsing on String {
   /// escaping here as well wrote `&amp;amp;` and Excel printed the entity
   /// instead of reading `&` as the start of a field code -- `&L`, `&P`, `&D`.
   /// Decoding `&amp;` last leaves an escaped `&amp;quot;` as literal `&quot;`.
-  String simplifyText() =>
-      replaceAll('&quot;', '"').replaceAll('&amp;', '&');
+  String simplifyText() => replaceAll('&quot;', '"').replaceAll('&amp;', '&');
 }

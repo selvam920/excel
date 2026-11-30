@@ -1,5 +1,41 @@
 part of excel;
 
+/// [text] with the characters XML 1.0 forbids taken out: C0 controls other
+/// than tab, newline and carriage return, U+FFFE / U+FFFF, and unpaired
+/// surrogates. XmlText escapes `<` and `&` but writes these through, and one
+/// of them -- a GS from a scanned GS1 barcode, a vertical tab pasted from
+/// Word -- makes Excel throw away the whole sharedStrings part ("Illegal xml
+/// character") and blank every text cell in the workbook.
+String _xmlSafe(String text) {
+  bool bad(int i) {
+    final c = text.codeUnitAt(i);
+    if (c < 0x20) return c != 0x09 && c != 0x0A && c != 0x0D;
+    if (c == 0xFFFE || c == 0xFFFF) return true;
+    if (c >= 0xD800 && c <= 0xDBFF) {
+      return i + 1 >= text.length ||
+          (text.codeUnitAt(i + 1) & 0xFC00) != 0xDC00;
+    }
+    if (c >= 0xDC00 && c <= 0xDFFF) {
+      return i == 0 || (text.codeUnitAt(i - 1) & 0xFC00) != 0xD800;
+    }
+    return false;
+  }
+
+  var first = -1;
+  for (var i = 0; i < text.length; i++) {
+    if (bad(i)) {
+      first = i;
+      break;
+    }
+  }
+  if (first < 0) return text;
+  final out = StringBuffer(text.substring(0, first));
+  for (var i = first; i < text.length; i++) {
+    if (!bad(i)) out.writeCharCode(text.codeUnitAt(i));
+  }
+  return out.toString();
+}
+
 class _SharedStringsMaintainer {
   final Map<SharedString, _IndexingHolder> _map =
       <SharedString, _IndexingHolder>{};
@@ -16,8 +52,10 @@ class _SharedStringsMaintainer {
   SharedString addFromString(String val) {
     final newSharedString = SharedString(
         node: XmlElement(XmlName('si'), [], [
-      XmlElement(XmlName('t'),
-          [XmlAttribute(XmlName("space", "xml"), "preserve")], [XmlText(val)]),
+      XmlElement(
+          XmlName('t'),
+          [XmlAttribute(XmlName("space", "xml"), "preserve")],
+          [XmlText(_xmlSafe(val))]),
     ]));
 
     add(newSharedString, val);

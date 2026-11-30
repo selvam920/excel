@@ -22,6 +22,28 @@ void main() {
     sheet.appendRow([TextCellValue('Name'), TextCellValue('Status')]);
   });
 
+  test('control characters are dropped so Excel can read the strings', () {
+    // A GS from a scanned barcode, a vertical tab, a NUL and a lone
+    // surrogate: each one is illegal XML and made Excel discard every text
+    // cell. Tab, newline, CR and a real emoji pair must survive.
+    sheet.appendRow([
+      TextCellValue('8901\u001D234\u000B\u0000x\uD800y'),
+      TextCellValue('a\tb\nc\rd \u{1F600}'),
+    ]);
+
+    final bytes = excel.save()!;
+    final archive = ZipDecoder().decodeBytes(bytes);
+    final sst = utf8.decode(archive.findFile('xl/sharedStrings.xml')!.content);
+    expect(RegExp('[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]').hasMatch(sst), isFalse);
+    expect(() => XmlDocument.parse(sst), returnsNormally);
+
+    final back = Excel.decodeBytes(bytes)['Sheet1'];
+    expect(
+        back.cell(CellIndex.indexByString('A2')).value.toString(), '8901234xy');
+    expect(back.cell(CellIndex.indexByString('B2')).value.toString(),
+        'a\tb\nc\rd \u{1F600}');
+  });
+
   test('hyperlinks round-trip, external and internal', () {
     sheet.setHyperlink(CellIndex.indexByString('A1'),
         Hyperlink.url('https://example.com', tooltip: 'Go'));
