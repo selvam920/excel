@@ -677,29 +677,41 @@ class Parser {
     CellValue? value;
     String? type = node.getAttribute('t');
 
+    // A typed cell may still carry no <v> (or an inline string no <t>):
+    // other writers emit empty <c t="s"/> and <c t="inlineStr"><is/></c>.
+    // Read those as blank rather than throwing out of the whole workbook.
+    final vText = node.findElements('v').firstOrNull;
+
     switch (type) {
       // sharedString
       case 's':
-        final sharedString = _excel._sharedStrings
-            .value(int.parse(_parseValue(node.findElements('v').first)));
-        value = TextCellValue.span(sharedString!.textSpan);
+        final index = vText == null ? null : int.tryParse(_parseValue(vText));
+        final sharedString =
+            index == null ? null : _excel._sharedStrings.value(index);
+        value = sharedString == null
+            ? null
+            : TextCellValue.span(sharedString.textSpan);
         break;
       // boolean
       case 'b':
-        value = BoolCellValue(_parseValue(node.findElements('v').first) == '1');
+        value =
+            vText == null ? null : BoolCellValue(_parseValue(vText) == '1');
         break;
       // error
       case 'e':
       // formula
       case 'str':
-        value = FormulaCellValue(_parseValue(node.findElements('v').first));
+        value = vText == null ? null : FormulaCellValue(_parseValue(vText));
         break;
       // inline string
       case 'inlineStr':
         // <c r='B2' t='inlineStr'>
         // <is><t>Dartonico</t></is>
         // </c>
-        value = TextCellValue(_parseValue(node.findAllElements('t').first));
+        // Rich text splits it into runs (<is><r><t>Dar</t></r><r><t>tonico</t></r></is>):
+        // the cell is all of them, not the first.
+        final runs = node.findAllElements('t').map(_parseValue).join();
+        value = runs.isEmpty ? null : TextCellValue(runs);
         break;
       // number
       case 'n':
